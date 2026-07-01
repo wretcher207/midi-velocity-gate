@@ -1,0 +1,65 @@
+desc:MIDI Velocity Gate
+author:David Russell (Dead Pixel Design)
+version:1.0
+changelog:
+  - Initial release
+license:
+  MIT (Do whatever you like with this code)
+about:
+  # MIDI Velocity Gate
+
+  ## What it does
+
+  Drops incoming Note-On strikes below a velocity threshold. Everything else
+  passes through untouched: note-offs, zero-velocity note-ons, CC, pitch bend,
+  aftertouch, program change, and the original MIDI channel.
+
+  Built for MIDI guitar controllers (Yamaha and similar) that send a fixed
+  low-velocity signal when fret/string buttons are pressed. Set the threshold
+  one above that value and the unwanted notes vanish.
+
+  ## Learn button
+
+  Turn Learn ON, play only the notes you want to discard, turn it OFF. The
+  threshold auto-sets to one above the loudest velocity you played. If the
+  hammer-ons are a single fixed velocity (they usually are on these guitars),
+  one pass nails it.
+
+  ## Why this exists
+
+  The stock JS: MIDI Velocity Control clamps velocity, it doesn't discard.
+  Other community JSFX options filter by the second data byte without
+  checking the status nibble, so CC and pitch bend values can get caught in
+  the gate. Some also rewrite the channel to 1 when killing notes. This one
+  checks the status byte and preserves the original channel on every message
+  that passes through.
+
+slider1:14<0,127,1>Min Velocity (drop below)
+slider2:0<0,1,1{Off,On}>Learn
+
+in_pin:none
+out_pin:none
+
+@init
+statNoteOn = $x90;
+learnMax = -1;
+
+@block
+while (
+  midirecv(offset, msg1, msg23) ? (
+    status = msg1 & $xF0;
+    vel = (msg23 >> 8) & $x7F;
+
+    slider2 ? (
+      // LEARN: pass everything through, track the loudest note-on strike
+      (status == statNoteOn && vel > 0 && vel > learnMax) ? learnMax = vel;
+      midisend(offset, msg1, msg23);
+    ) : (
+      // GATE: apply a finished Learn once, then drop low-velocity note-ons
+      learnMax >= 0 ? ( slider1 = min(learnMax + 1, 127); learnMax = -1; );
+      !(status == statNoteOn && vel > 0 && vel < slider1) ? midisend(offset, msg1, msg23);
+    );
+
+    1;
+  );
+);
